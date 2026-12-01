@@ -320,6 +320,10 @@ fn build_win(wolfssl_src: &Path) -> PathBuf {
             // default omits P-521; keep in sync with the WOLFSSL_SP_* sizes in
             // windows/user_settings-common.h.
             "-p:WolfSSLSpAsmDefs=/DWOLFSSL_SP_384 /DWOLFSSL_SP_4096 /DWOLFSSL_SP_521",
+            // ARMv8 crypto assembly (ARM64 only; the vcxproj ignores it on other
+            // platforms). The matching WOLFSSL_ARMASM* defines are also set in
+            // windows/user_settings-arm64.h so bindgen sees the same layout.
+            "-p:WolfSSLAarch64Asm=true",
         ],
     )
     .expect("Failed to build WolfSSL");
