@@ -146,6 +146,7 @@ const PATCH_DIR: &str = "patches";
 const PATCHES: &[&str] = &[
     "CVPN-1945-Lower-max-mtu-for-DTLS-1.3-handshake-message.patch",
     "Allow-single-label-hostname-in-IsValidFQDN.patch",
+    "Fix-Poly1305-C-fallback-on-MSVC-ARM64.patch",
 ];
 const OPTIONAL_FEATURES: &[&str] = &[
     "aesccm",
