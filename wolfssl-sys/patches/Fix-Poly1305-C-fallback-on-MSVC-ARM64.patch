@@ -1,0 +1,78 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Antonio Yang <antonio.yang@kape.com>
+Date: Sun, 14 Dec 2026 15:30:00 +0800
+Subject: [PATCH] Fix the Poly1305 C fallback on MSVC ARM64
+
+With WOLFSSL_ARMASM, settings.h maps _M_ARM64 onto __aarch64__, so
+poly1305.h selects the AArch64 state (r64/r1..r4/h/pad plus the software
+fallback fields c_r/c_h/c_pad) and defines WOLFSSL_ARM_POLY1305_NEED_C.
+That fallback exists only as the 64-bit (radix 2^44) implementation, which
+reaches the state through POLY1305_CTX_R/_H/_PAD.
+
+But the 32/64-bit auto-detection at the top of poly1305.h only recognises
+MSVC on x64, so an MSVC ARM64 build lands on POLY130532 instead. That path
+writes ctx->r[], ctx->h[] and ctx->pad[] directly, and those members do not
+exist in the AArch64 state:
+
+  wolfcrypt\src\poly1305.c(407,10): error C2039: 'r': is not a member of
+  'Poly1305'
+
+Recognise _M_ARM64 as a 64-bit MSVC target so the 64-bit fallback is built,
+and give the 128-bit helpers an ARM64 form: _umul128() and __shiftright128()
+are x64-only intrinsics, so use __umulh() for the high half of the product
+and a two-word shift for SHR().
+
+This only affects MSVC ARM64; every other target keeps the code it had.
+---
+ wolfcrypt/src/poly1305.c      | 15 +++++++++++++--
+ wolfssl/wolfcrypt/poly1305.h  |  7 ++++++-
+ 2 files changed, 19 insertions(+), 3 deletions(-)
+
+diff --git a/wolfcrypt/src/poly1305.c b/wolfcrypt/src/poly1305.c
+index 3976826114..80090fa283 100644
+--- a/wolfcrypt/src/poly1305.c
++++ b/wolfcrypt/src/poly1305.c
+@@ -183,12 +183,23 @@ static WC_INLINE int poly1305_use_ifma(cpuid_flags_t flags)
+             word64 hi;
+         } poly1305_word128;
+ 
+-        #define MUL(out, x, y) out.lo = _umul128((x), (y), &out.hi)
++        #if defined(_M_ARM64)
++            /* _umul128() and __shiftright128() are x64-only MSVC intrinsics.
++             * On ARM64 the high half of the product comes from __umulh(), and
++             * the 128-bit funnel shift is a plain two-word shift: SHR() is
++             * only ever called here with a shift of 44 or 42, never 0 or 64. */
++            #define MUL(out, x, y) { out.lo = (word64)(x) * (word64)(y); \
++                                     out.hi = __umulh((x), (y)); }
++            #define SHR(in, shift) ((in.lo >> (shift)) | \
++                                    (in.hi << (64 - (shift))))
++        #else
++            #define MUL(out, x, y) out.lo = _umul128((x), (y), &out.hi)
++            #define SHR(in, shift) (__shiftright128(in.lo, in.hi, (shift)))
++        #endif
+         #define ADD(out, in) { word64 t = out.lo; out.lo += in.lo; \
+                                out.hi += (out.lo < t) + in.hi; }
+         #define ADDLO(out, in) { word64 t = out.lo; out.lo += in; \
+                                  out.hi += (out.lo < t); }
+-        #define SHR(in, shift) (__shiftright128(in.lo, in.hi, (shift)))
+         #define LO(in) (in.lo)
+ 
+     #elif defined(__GNUC__)
+diff --git a/wolfssl/wolfcrypt/poly1305.h b/wolfssl/wolfcrypt/poly1305.h
+index 397a618c47..179ba09818 100644
+--- a/wolfssl/wolfcrypt/poly1305.h
++++ b/wolfssl/wolfcrypt/poly1305.h
+@@ -39,7 +39,12 @@
+ #define WC_HAS_SIZEOF_INT128_64BIT
+ #endif
+ 
+-#if defined(_MSC_VER) && defined(_M_X64)
++/* MSVC targets 64-bit on both x64 and ARM64: each has a native 64x64->128
++ * multiply, so the radix-2^44 implementation below applies to both.  ARM64
++ * matters for WOLFSSL_ARMASM builds in particular: the AArch64 Poly1305 state
++ * only carries the 64-bit software-fallback fields (c_r/c_h/c_pad), so the
++ * 32-bit code would not compile against it. */
++#if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_ARM64))
+ #define WC_HAS_MSVC_64BIT
+ #endif
+ 
