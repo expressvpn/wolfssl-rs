@@ -29,7 +29,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-2025]
+        # `label` names the artifact and the table column, so the two Windows
+        # runners stay apart; keep it in sync with THRESHOLDS in bench-table.py
+        include:
+          - os: ubuntu-latest
+            label: Linux
+          - os: macos-latest
+            label: macOS
+          - os: windows-2025
+            label: Windows
+          - os: windows-11-arm
+            label: Windows-ARM64
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -123,7 +133,7 @@ jobs:
           esac > criterion/cpu.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: bench-${{ runner.os }}
+          name: bench-${{ matrix.label }}
           path: criterion
           if-no-files-found: error
 
