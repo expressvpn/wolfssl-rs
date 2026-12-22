@@ -146,6 +146,7 @@ const PATCH_DIR: &str = "patches";
 const PATCHES: &[&str] = &[
     "CVPN-1945-Lower-max-mtu-for-DTLS-1.3-handshake-message.patch",
     "Build-64-bit-Poly1305-on-MSVC-ARM64.patch",
+    "Rename-AES_set_encrypt_key-on-MSVC-ARM64.patch",
 ];
 const OPTIONAL_FEATURES: &[&str] = &[
     "aesccm",
