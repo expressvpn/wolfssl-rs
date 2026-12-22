@@ -2094,7 +2094,11 @@ mod tests {
     #[test_case(SslVerifyMode::SslVerifyPeer, SslVerifyMode::SslVerifyPeer => panics "CaCertNotAvailable")]
     #[test_case(SslVerifyMode::SslVerifyFailIfNoPeerCert, SslVerifyMode::SslVerifyNone => panics "peer did not return a certificate")]
     #[test_case(SslVerifyMode::SslVerifyFailIfNoPeerCert, SslVerifyMode::SslVerifyPeer => panics "CaCertNotAvailable")]
-    #[test_case(SslVerifyMode::SslVerifyFailExceptPsk, SslVerifyMode::SslVerifyNone)]
+    // No PSK here, so FailExceptPsk requires a client certificate like
+    // FailIfNoPeerCert does. wolfSSL 5.9.6 made the TLS 1.3 server honour it
+    // (ClientAuthRequired(), upstream 7460ecc18b); 5.9.4 and earlier checked
+    // only mutualAuth and failNoCert, so this handshake used to succeed.
+    #[test_case(SslVerifyMode::SslVerifyFailExceptPsk, SslVerifyMode::SslVerifyNone => panics "peer did not return a certificate")]
     #[test_case(SslVerifyMode::SslVerifyFailExceptPsk, SslVerifyMode::SslVerifyPeer => panics "CaCertNotAvailable")]
     fn test_client_set_verify(server_mode: SslVerifyMode, client_mode: SslVerifyMode) {
         let client_method = Method::TlsClientV1_3;
