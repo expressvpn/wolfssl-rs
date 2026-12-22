@@ -309,21 +309,32 @@ fn build_win(wolfssl_src: &Path) -> PathBuf {
 
     let (configuration, platform) = get_windows_build_params();
 
-    msb.run(
-        wolfssl_src,
-        &[
-            ".\\wolfssl.vcxproj",
-            "-t:Build",
-            &format!("-p:Configuration={}", configuration),
-            &format!("-p:Platform={}", platform),
-            "-p:PlatformToolset=v143",
-            // SP sizes assembled into sp_x86_64_asm.asm (x64 only). The vcxproj
-            // default omits P-521; keep in sync with the WOLFSSL_SP_* sizes in
-            // windows/user_settings-common.h.
-            "-p:WolfSSLSpAsmDefs=/DWOLFSSL_SP_384 /DWOLFSSL_SP_4096 /DWOLFSSL_SP_521",
-        ],
-    )
-    .expect("Failed to build WolfSSL");
+    let mut args = vec![
+        ".\\wolfssl.vcxproj".to_string(),
+        "-t:Build".to_string(),
+        format!("-p:Configuration={}", configuration),
+        format!("-p:Platform={}", platform),
+        "-p:PlatformToolset=v143".to_string(),
+        // SP sizes assembled into sp_x86_64_asm.asm (x64 only). The vcxproj
+        // default omits P-521; keep in sync with the WOLFSSL_SP_* sizes in
+        // windows/user_settings-common.h.
+        "-p:WolfSSLSpAsmDefs=/DWOLFSSL_SP_384 /DWOLFSSL_SP_4096 /DWOLFSSL_SP_521".to_string(),
+    ];
+
+    // ARMv8 crypto assembly (AES / SHA-2 / SHA-3 / Curve25519 / Poly1305 /
+    // ChaCha / ML-KEM), the MSVC equivalent of `--enable-armasm`. The vcxproj
+    // assembles wolfcrypt/src/port/arm/armv8-*.asm with armasm64 and defines
+    // WOLFSSL_ARMASM for the C compile; the same defines are mirrored in
+    // windows/user_settings-arm64.h so bindgen sees the matching struct
+    // layouts.
+    if platform == "ARM64" {
+        args.push("-p:WolfSSLAarch64Asm=true".to_string());
+    }
+
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+
+    msb.run(wolfssl_src, &args)
+        .expect("Failed to build WolfSSL");
     wolfssl_src.to_path_buf()
 }
 
