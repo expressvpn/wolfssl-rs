@@ -1,0 +1,74 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Antonio Yang <antonio.yang@kape.com>
+Date: Sun, 14 Dec 2026 15:30:00 +0800
+Subject: [PATCH] Build the 64-bit Poly1305 implementation on MSVC ARM64
+
+The 32/64-bit auto-detection at the top of poly1305.h recognises MSVC only
+on x64, so an MSVC ARM64 build falls through to POLY130532: the modulus
+2^130-5 held as five 26-bit limbs in word32, 25 multiplies per block.  Every
+other 64-bit target reaches POLY130564 - three 44-bit limbs in word64, 9
+multiplies - through __SIZEOF_INT128__ or _M_X64.  ARM64 has the same native
+64x64->128 multiply; it just spells the intrinsics differently.
+
+Recognise _M_ARM64 as a 64-bit MSVC target, and give the 128-bit helpers an
+ARM64 form: _umul128() and __shiftright128() are x64-only intrinsics, so use
+__umulh() for the high half of the product and a two-word shift for SHR().
+
+This changes the C implementation only.  Under WOLFSSL_ARMASM the AArch64
+Poly1305 assembly is NEON-only and chosen on ASIMD at runtime, so this code
+is the fallback; it is the whole implementation when NEON is off at build
+time (WOLFSSL_ARMASM_NO_NEON) or ARMASM is not enabled.  Every other target
+keeps the code it had.
+---
+ wolfcrypt/src/poly1305.c      | 15 +++++++++++++--
+ wolfssl/wolfcrypt/poly1305.h  |  7 ++++++-
+ 2 files changed, 19 insertions(+), 3 deletions(-)
+
+diff --git a/wolfcrypt/src/poly1305.c b/wolfcrypt/src/poly1305.c
+index 3976826114..80090fa283 100644
+--- a/wolfcrypt/src/poly1305.c
++++ b/wolfcrypt/src/poly1305.c
+@@ -183,12 +183,23 @@ static WC_INLINE int poly1305_use_ifma(cpuid_flags_t flags)
+             word64 hi;
+         } poly1305_word128;
+ 
+-        #define MUL(out, x, y) out.lo = _umul128((x), (y), &out.hi)
++        #if defined(_M_ARM64)
++            /* _umul128() and __shiftright128() are x64-only MSVC intrinsics.
++             * On ARM64 the high half of the product comes from __umulh(), and
++             * the 128-bit funnel shift is a plain two-word shift: SHR() is
++             * only ever called here with a shift of 44 or 42, never 0 or 64. */
++            #define MUL(out, x, y) { out.lo = (word64)(x) * (word64)(y); \
++                                     out.hi = __umulh((x), (y)); }
++            #define SHR(in, shift) ((in.lo >> (shift)) | \
++                                    (in.hi << (64 - (shift))))
++        #else
++            #define MUL(out, x, y) out.lo = _umul128((x), (y), &out.hi)
++            #define SHR(in, shift) (__shiftright128(in.lo, in.hi, (shift)))
++        #endif
+         #define ADD(out, in) { word64 t = out.lo; out.lo += in.lo; \
+                                out.hi += (out.lo < t) + in.hi; }
+         #define ADDLO(out, in) { word64 t = out.lo; out.lo += in; \
+                                  out.hi += (out.lo < t); }
+-        #define SHR(in, shift) (__shiftright128(in.lo, in.hi, (shift)))
+         #define LO(in) (in.lo)
+ 
+     #elif defined(__GNUC__)
+diff --git a/wolfssl/wolfcrypt/poly1305.h b/wolfssl/wolfcrypt/poly1305.h
+index 397a618c47..179ba09818 100644
+--- a/wolfssl/wolfcrypt/poly1305.h
++++ b/wolfssl/wolfcrypt/poly1305.h
+@@ -39,7 +39,12 @@
+ #define WC_HAS_SIZEOF_INT128_64BIT
+ #endif
+ 
+-#if defined(_MSC_VER) && defined(_M_X64)
++/* MSVC targets 64-bit on both x64 and ARM64: each has a native 64x64->128
++ * multiply, so the radix-2^44 implementation below applies to both.  Without
++ * this, an ARM64 build falls through to the radix-2^26 code: five 26-bit
++ * limbs in word32 and 25 multiplies per block, where 2^44 does the same work
++ * in three 64-bit limbs and 9 multiplies. */
++#if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_ARM64))
+ #define WC_HAS_MSVC_64BIT
+ #endif
+ 
