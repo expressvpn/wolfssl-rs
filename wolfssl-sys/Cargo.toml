@@ -1,6 +1,6 @@
 [package]
 name = "wolfssl-sys"
-version = "5.3.0"
+version = "5.4.0"
 description = "System bindings for WolfSSL"
 readme = "README.md"
 authors.workspace = true
@@ -24,7 +24,10 @@ exclude = [
 edition.workspace = true
 
 [build-dependencies]
-bindgen = "0.73"
+bindgen = { version = "0.73", default-features = false, features = [
+    "logging",
+    "runtime",
+] }
 autotools = "0.2"
 build-target = "0.8.0"
 cc = "1"
