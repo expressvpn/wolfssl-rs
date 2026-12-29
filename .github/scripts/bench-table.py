@@ -3,9 +3,10 @@
 
 Usage: bench-table.py RESULTS_DIR
 
-RESULTS_DIR holds one directory per runner, named bench-<OS>, each containing a
-CRITERION_HOME tree with `base-N` and `pr-N` baselines (one per round, run
-alternately on the same machine) and a cpu.txt.
+RESULTS_DIR holds one directory per runner, named bench-<label> after the
+matrix label in bench.yaml, each containing a CRITERION_HOME tree with `base-N`
+and `pr-N` baselines (one per round, run alternately on the same machine) and a
+cpu.txt.
 """
 
 import json
@@ -16,15 +17,19 @@ from pathlib import Path
 
 # Hidden marker used to find and update the PR comment
 MARKER = "<!-- wolfssl-rs-bench -->"
-# Per runner, by runner.os: changes within this many percent are treated as
-# noise. Rounds of the same code vary by a median of ~1% on Linux and Windows,
-# but ~20% on the virtualised M1 macOS runner, where medians of unchanged code
-# have moved by up to ~30%, so macOS only flags large changes. Lists every
-# runner the workflow runs on; one with no results is reported as missing.
+# Per runner, keyed by the matrix label in bench.yaml: changes within this many
+# percent are treated as noise. Rounds of the same code vary by a median of ~1%
+# on Linux and Windows, but ~20% on the virtualised M1 macOS runner, where
+# medians of unchanged code have moved by up to ~30%, so macOS only flags large
+# changes. Lists every runner the workflow runs on; one with no results is
+# reported as missing.
 # TODO: the macOS threshold is provisional, set from only four base-vs-PR runs
 # (November 2026), two of which still had one noise flag each at 25%. Tune it
 # once more runs of unchanged code are available, or if the runner gets quieter.
-THRESHOLDS = {"Linux": 3.0, "macOS": 25.0, "Windows": 3.0}
+# TODO: Windows-ARM64 has no measured noise figure yet; it starts at the x64
+# Windows threshold, so treat its flags as provisional until a few runs of
+# unchanged code show how much that runner drifts between rounds.
+THRESHOLDS = {"Linux": 3.0, "macOS": 25.0, "Windows": 3.0, "Windows-ARM64": 3.0}
 
 
 def load(criterion_home):

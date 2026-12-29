@@ -1,0 +1,49 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Antonio Yang <antonio.yang@kape.com>
+Date: Sun, 21 Dec 2026 12:00:00 +0800
+Subject: [PATCH] Rename the AArch64 base AES key schedule out of the OpenSSL
+ namespace
+
+AES_set_encrypt_key is the base (table) AArch64 key schedule, declared
+WOLFSSL_LOCAL in wolfssl/wolfcrypt/aes.h.  On ELF that tag becomes
+__attribute__((visibility("hidden"))) and armv8-aes-asm.S marks the symbol
+with WC_ASM_ATT_HIDDEN, so it stays internal to libwolfssl.  MSVC has
+neither: visibility.h defines WOLFSSL_LOCAL empty, and the armasm64 source
+has no hidden-visibility directive, so EXPORT makes the symbol a plain
+global in armv8-aes-asm.obj.
+
+That name belongs to OpenSSL's public API, so any program linking wolfSSL
+beside OpenSSL or BoringSSL gets a duplicate definition.  wolfssl-sys links
+Windows with `static:+whole-archive`, which forces armv8-aes-asm.obj into
+the image whether or not anything calls it, so the clash is unconditional:
+
+  libquiche.rlib(aes.obj) : error LNK2005: AES_set_encrypt_key already
+      defined in wolfssl.lib(armv8-aes-asm.obj)
+  fatal error LNK1169: one or more multiply defined symbols found
+
+Move the routine into wolfSSL's own namespace as wc_AES_set_encrypt_key.
+Only the armasm64 source is touched here; the C side is renamed by a
+#define in wolfssl-sys/windows/user_settings-arm64.h, which is read for
+aarch64-pc-windows-msvc alone.  No other target assembles this file, so no
+other target is affected.
+
+Note for anyone enabling opensslextra on Windows ARM64: wolfssl/openssl/aes.h
+defines AES_set_encrypt_key as wolfSSL_AES_set_encrypt_key, which would
+redefine the macro added in user_settings-arm64.h.  Make the two agree
+before turning that feature on.
+---
+diff --git a/wolfcrypt/src/port/arm/armv8-aes-asm.asm b/wolfcrypt/src/port/arm/armv8-aes-asm.asm
+index 29fd7aee5c..10afe9b0b4 100644
+--- a/wolfcrypt/src/port/arm/armv8-aes-asm.asm
++++ b/wolfcrypt/src/port/arm/armv8-aes-asm.asm
+@@ -55097,8 +55097,8 @@ L_AES_ARM64_rcon
+ 	DCD	0x1b000000, 0x36000000
+ 	AREA	|.text|, CODE, READONLY
+ 	ALIGN	4
+-	EXPORT	AES_set_encrypt_key
+-AES_set_encrypt_key PROC
++	EXPORT	wc_AES_set_encrypt_key
++wc_AES_set_encrypt_key PROC
+ 	adrp	x5, L_AES_ARM64_rcon
+ 	add	x5, x5, L_AES_ARM64_rcon
+ 	adrp	x12, L_AES_ARM64_te
